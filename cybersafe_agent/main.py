@@ -228,6 +228,8 @@ def run(stop_event: Optional[threading.Event] = None, config_path: Optional[str]
             event = line_to_event(line, source_path, src.type, src.format)
         else:
             event = line_to_event(line, source_path)
+        if event is None:  # SOC-304 : ligne ignoree par le parser (invalide, autre logger)
+            return
         buffer.add(event)
 
     tailer = LogTailer(

@@ -66,6 +66,8 @@ class LogSource:
     Champs :
         path       : chemin absolu du fichier de log
         type       : "auto" (defaut) | "nginx_access" | "nginx_error"
+                     | "apache_access" | "iis_access" | "firewall"
+                     | "caddy_access" | "caddy_error" (SOC-304, JSON Caddy)
                      "auto" => detection par contenu (syslog Linux / JSON Windows)
         format     : "combined" (defaut nginx) | "custom"
                      Pertinent uniquement pour type == "nginx_access"

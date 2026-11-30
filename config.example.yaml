@@ -27,6 +27,7 @@ api_url: https://app.cybersafe-ai.com/api
 #      Champs :
 #        path   : chemin absolu du fichier
 #        type   : auto | nginx_access | nginx_error | apache_access | iis_access
+#                 | caddy_access | caddy_error | firewall
 #        format : combined | common | custom
 #                 - nginx_access  : combined (defaut) | custom
 #                 - apache_access : auto (defaut) | combined | common (CLF)
@@ -66,6 +67,23 @@ sources:
   # nom stable, ex: rotation par taille).
   # - path: C:\inetpub\logs\LogFiles\W3SVC1\u_ex*.log   # pattern (recommande)
   #   type: iis_access
+
+  # --- Caddy : journaux JSON (SOC-304) ---
+  # Caddy doit ecrire dans un FICHIER (pas seulement sur la sortie Docker) :
+  #   log { output file /data/logs/access.log { roll_size 50MiB roll_keep 10
+  #         roll_keep_for 720h mode 0640 } format json }
+  # La rotation de Caddy (roll_size) est suivie sans perte ni doublon.
+  # Securite : seuls User-Agent et Referer sont gardes des en-tetes ; les
+  # parametres d'URL access_token, token, code, key, password, secret et email
+  # sont remplaces par REDACTED avant tout envoi.
+  # caddy_access : journal d'acces (tableau de bord « Web Traffic »).
+  # caddy_error  : journaux d'execution (tls.obtain / tls.renew : renouvellement
+  #                du certificat en echec). Necessite un bloc log global dans le
+  #                Caddyfile : { log { output file /data/logs/caddy.log ... format json } }
+  # - path: /srv/coffres/caddy/data/logs/access.log
+  #   type: caddy_access
+  # - path: /srv/coffres/caddy/data/logs/caddy.log
+  #   type: caddy_error
 
   # --- Logs de pare-feu : ufw / iptables / nftables ---
   # Lit les paquets bloques (SRC=, DPT=, action BLOCK/DROP). Les regles
