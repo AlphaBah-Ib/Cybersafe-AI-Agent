@@ -181,7 +181,8 @@ def do_issue_install(order, webconf, certs_root=cert_store.CERTS_ROOT, issuer=ce
     cert_store.prune(cid, root=certs_root)
     return {"order_id": order["id"], "success": True, "plan_sha256": plan.sha256,
             "https_verified": True, "certificate_pem": cert_pem, "chain_pem": chain_pem,
-            "detail": "Certificat emis, installe et verifie en HTTPS."}
+            "detail": "Certificat emis, installe et verifie en HTTPS.",
+            "files": list(getattr(plan, "files", None) or [])}
 
 
 def _execute(order, journal, webconf=None, **kw):
@@ -222,7 +223,7 @@ def execute(order, journal, webconf=None, **kw):
                 oid, order.get("kind"), order.get("certificate_id"),
                 order.get("web_server"), _names(order))
     result = _execute(order, journal, webconf=webconf, **kw)
-    detail = str(result.get("detail", ""))[:600]
+    detail = " ".join(str(result.get("detail", "")).split())[:600]
     if result.get("success"):
         logger.info("[AUDIT] [cert] ordre %s termine : %s (plan %s, fichiers %s)", oid, detail,
                     str(result.get("plan_sha256", "-"))[:12],

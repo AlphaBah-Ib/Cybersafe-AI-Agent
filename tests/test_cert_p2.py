@@ -354,7 +354,7 @@ class TestApply:
         assert not res["success"] and "INSTALL_ROLLED_BACK" in res["detail"]
         assert wc.calls[-1] == "restore"
         assert cert_store.current_version(3, root=certs_root) is None
-        assert not [e for e in os.listdir(cert_store.cert_dir(3, certs_root)) if e.startswith("v")]
+        assert not [e for e in (os.listdir(cert_store.cert_dir(3, certs_root)) if os.path.isdir(cert_store.cert_dir(3, certs_root)) else []) if e.startswith("v")]
 
     def test_install_failure_on_renewal_restores_previous(self, key, journal, certs_root):
         cert_apply.execute(make_order(key, kind="issue_install", plan_sha256=SHA), journal,
@@ -372,7 +372,7 @@ class TestApply:
         res = cert_apply.execute(make_order(key, kind="issue_install", plan_sha256=SHA), journal,
                                  webconf=FakeWebconf(), certs_root=certs_root, issuer=boom)
         assert not res["success"] and "rate limited" in res["detail"]
-        assert not [e for e in os.listdir(cert_store.cert_dir(3, certs_root)) if e.startswith("v")]
+        assert not [e for e in (os.listdir(cert_store.cert_dir(3, certs_root)) if os.path.isdir(cert_store.cert_dir(3, certs_root)) else []) if e.startswith("v")]
 
     def test_without_webconf_and_rejected_order(self, key, journal):
         assert cert_apply.execute(make_order(key), journal)["detail"].startswith("UNSUPPORTED")
