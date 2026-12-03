@@ -207,6 +207,12 @@ def discard(vdir):
     for entry in os.listdir(vdir):
         os.unlink(os.path.join(vdir, entry))
     os.rmdir(vdir)
+    # Premiere emission en echec : ne pas laisser de dossier de certificat vide.
+    try:
+        if not os.listdir(base):
+            os.rmdir(base)
+    except OSError:
+        pass
 
 
 def prune(certificate_id, root=CERTS_ROOT, keep=KEEP_VERSIONS):

@@ -181,10 +181,11 @@ def do_issue_install(order, webconf, certs_root=cert_store.CERTS_ROOT, issuer=ce
     cert_store.prune(cid, root=certs_root)
     return {"order_id": order["id"], "success": True, "plan_sha256": plan.sha256,
             "https_verified": True, "certificate_pem": cert_pem, "chain_pem": chain_pem,
-            "detail": "Certificat emis, installe et verifie en HTTPS."}
+            "detail": "Certificat emis, installe et verifie en HTTPS.",
+            "files": list(getattr(plan, "files", None) or [])}
 
 
-def execute(order, journal, webconf=None, **kw):
+def _execute(order, journal, webconf=None, **kw):
     """Renvoie le resultat (dict) a remonter. Ne leve pas pour un refus attendu."""
     oid = order.get("id") if isinstance(order.get("id"), int) else 0
     try:
@@ -205,6 +206,31 @@ def execute(order, journal, webconf=None, **kw):
     except Exception as exc:  # noqa: BLE001 — jamais de trace brute vers le serveur
         logger.exception("[cert] erreur inattendue (ordre %s)", oid)
         return _fail(oid, "INTERNAL_ERROR: %s" % type(exc).__name__)
+
+
+def _names(order):
+    names = order.get("hostnames")
+    if not isinstance(names, list):
+        return "?"
+    return ",".join(str(n) for n in names[:10])
+
+
+def execute(order, journal, webconf=None, **kw):
+    """Execute l'ordre et journalise sa reception et son resultat (trace locale,
+    exigee par CERT04). Le journal ne contient jamais de PEM ni de cle."""
+    oid = order.get("id") if isinstance(order.get("id"), int) else 0
+    logger.info("[AUDIT] [cert] ordre %s recu : type=%s certificat=%s serveur=%s noms=%s",
+                oid, order.get("kind"), order.get("certificate_id"),
+                order.get("web_server"), _names(order))
+    result = _execute(order, journal, webconf=webconf, **kw)
+    detail = " ".join(str(result.get("detail", "")).split())[:600]
+    if result.get("success"):
+        logger.info("[AUDIT] [cert] ordre %s termine : %s (plan %s, fichiers %s)", oid, detail,
+                    str(result.get("plan_sha256", "-"))[:12],
+                    ",".join(result.get("files") or []) or "-")
+    else:
+        logger.warning("[AUDIT] [cert] ordre %s en echec : %s", oid, detail)
+    return result
 
 
 def main():

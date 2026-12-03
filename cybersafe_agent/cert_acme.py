@@ -17,6 +17,7 @@
 import hashlib
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -192,6 +193,52 @@ def _result_file(data_dir):
     return os.path.join(data_dir, "certificates", CERT_NAME + ".crt")
 
 
+_UNAUTHORIZED_HINT = ("La validation de {d} a echoue : le fichier de controle n'etait pas "
+                      "accessible sur ce serveur (DNS pointant vers une autre machine, CDN ou "
+                      "redirection). Verifiez que {d} pointe bien vers ce serveur, puis relancez.")
+_ACME_HINTS = (
+    ("urn:ietf:params:acme:error:dns", "ACME_DNS",
+     "Le domaine {d} n'a pas d'enregistrement DNS valide (A ou AAAA) : ajoutez un "
+     "enregistrement A pointant vers l'adresse IP de ce serveur chez votre fournisseur DNS, "
+     "attendez sa propagation, puis relancez."),
+    ("urn:ietf:params:acme:error:connection", "ACME_CONNECTION",
+     "L'autorite de certification n'a pas pu joindre {d} sur le port 80 : ouvrez le port 80 "
+     "(HTTP) dans le pare-feu du serveur et chez votre hebergeur, verifiez que le DNS pointe "
+     "vers ce serveur, puis relancez."),
+    ("urn:ietf:params:acme:error:unauthorized", "ACME_UNAUTHORIZED", _UNAUTHORIZED_HINT),
+    ("urn:ietf:params:acme:error:incorrectresponse", "ACME_UNAUTHORIZED", _UNAUTHORIZED_HINT),
+    ("urn:ietf:params:acme:error:caa", "ACME_CAA",
+     "Un enregistrement DNS CAA de {d} interdit a Let's Encrypt d'emettre un certificat : "
+     "autorisez letsencrypt.org dans vos enregistrements CAA, puis relancez."),
+    ("urn:ietf:params:acme:error:ratelimited", "ACME_RATE_LIMIT",
+     "Limite d'emission de l'autorite de certification atteinte pour {d} : reessayez plus "
+     "tard (de une heure a une semaine selon la limite)."),
+    ("urn:ietf:params:acme:error:rejectedidentifier", "ACME_REJECTED",
+     "L'autorite de certification refuse d'emettre un certificat pour {d} (nom non autorise)."),
+)
+_DOMAIN_IN_ERROR = re.compile(r"\[([A-Za-z0-9*][A-Za-z0-9.*-]*\.[A-Za-z]{2,}):")
+
+
+def _one_line(text, limit):
+    return " ".join((text or "").split())[:limit]
+
+
+def explain_failure(output, hostnames=()):
+    """Message clair + detail technique sur une ligne, a partir de la sortie de lego."""
+    low = (output or "").lower()
+    m = _DOMAIN_IN_ERROR.search(output or "")
+    domain = m.group(1) if m else (", ".join(hostnames) if hostnames else "ce nom")
+    start = low.find("urn:ietf:params:acme:error:")
+    if start < 0:
+        start = max(low.rfind("error"), 0)
+    technical = _one_line((output or "")[start:], 300)
+    for urn, code, hint in _ACME_HINTS:
+        if urn in low:
+            return "%s: %s Detail technique : %s" % (code, hint.format(d=domain), technical)
+    return "ACME_FAILED: emission refusee par l'autorite de certification. Detail technique : %s" \
+        % (technical or "aucun")
+
+
 def issue(directory, csr_path, hostnames, *, lego_path=LEGO_PATH, data_dir=LEGO_DATA,
           webroot=WEBROOT, expected_sha256=None, runner=subprocess.run, ensure=True):
     """Emet le certificat pour le CSR. Renvoie (feuille, chaine) en objets x509."""
@@ -219,7 +266,7 @@ def issue(directory, csr_path, hostnames, *, lego_path=LEGO_PATH, data_dir=LEGO_
     finally:
         os.close(fd)
     if proc.returncode != 0:
-        raise AcmeError("emission refusee : %s" % _clean_output(proc.stdout).strip()[-1500:])
+        raise AcmeError(explain_failure(_clean_output(proc.stdout), hostnames))
     try:
         with open(out_file, "rb") as fh:
             bundle = fh.read()

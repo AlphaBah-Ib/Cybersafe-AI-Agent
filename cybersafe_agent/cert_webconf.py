@@ -96,6 +96,23 @@ def _run(cmd, timeout=60):
     return p.returncode, (p.stdout or b"").decode("utf-8", "replace")[-1500:]
 
 
+def _preflight(env, web_server):
+    """La configuration doit etre valide AVANT toute intervention : sinon refus clair,
+    au lieu d'un echec de phase A qui semblerait imputable a Cybersafe-AI."""
+    if web_server == "apache":
+        test, label = env.apache_test_cmd, "Apache"
+    else:
+        test, label = env.nginx_test_cmd, "Nginx"
+    code, out = _run(test)
+    if code != 0:
+        lines = [l.strip() for l in out.splitlines() if l.strip()]
+        reason = " ".join(lines[-2:])[:400] if lines else "test en echec"
+        raise WebconfError("CONFIG_ALREADY_INVALID: la configuration %s de ce serveur est deja "
+                           "invalide, avant toute intervention de Cybersafe-AI : %s. Corrigez-la "
+                           "(verification : `%s`), puis relancez l'analyse."
+                           % (label, reason, " ".join(test)))
+
+
 # --- analyse Nginx ----------------------------------------------------------------
 def _listen_info(arg_list):
     """(port, ipv6, address, ssl) d'une directive listen ; port None si socket unix."""
@@ -354,10 +371,13 @@ def _finish(plan):
 def compute_plan(web_server, hostnames, cid, env=None):
     env = env or ENV
     if web_server == "nginx":
-        return _nginx_plan(env, hostnames, cid)
-    if web_server == "apache":
-        return _apache_plan(env, hostnames, cid)
-    raise WebconfError("Service web non pris en charge.")
+        plan = _nginx_plan(env, hostnames, cid)
+    elif web_server == "apache":
+        plan = _apache_plan(env, hostnames, cid)
+    else:
+        raise WebconfError("Service web non pris en charge.")
+    _preflight(env, web_server)
+    return plan
 
 
 
@@ -578,7 +598,28 @@ def _save_manifest(env, cid, manifest):
     os.replace(tmp, path)
 
 
+def _resolve_write_target(path):
+    """Chemin reellement ecrit. Sous Debian/Ubuntu, sites-enabled/x est un lien vers
+    sites-available/x : on ecrit dans la cible, sinon le lien serait remplace par un
+    fichier et sites-available divergerait (constate en recette, CERT04)."""
+    if not os.path.islink(path):
+        return path
+    st = os.lstat(path)
+    if st.st_uid not in (0, os.geteuid()):
+        raise WebconfError("SYMLINK_UNSAFE: %s est un lien qui n'appartient pas a root." % path)
+    target = os.path.realpath(path)
+    if not os.path.isfile(target):
+        raise WebconfError("SYMLINK_UNSAFE: %s pointe vers %s, absent ou qui n'est pas un "
+                           "fichier ordinaire." % (path, target))
+    dst = os.stat(os.path.dirname(target))
+    if dst.st_mode & 0o022 or dst.st_uid not in (0, os.geteuid()):
+        raise WebconfError("SYMLINK_UNSAFE: le dossier de %s est modifiable par d'autres "
+                           "utilisateurs que root." % target)
+    return target
+
+
 def _atomic_write(path, content, like=None):
+    path = _resolve_write_target(path)
     d = os.path.dirname(path)
     if not os.path.isdir(d):
         os.makedirs(d, exist_ok=True)
@@ -675,8 +716,12 @@ def _apply_phase(env, plan, target, expected, phase):
     if err:
         _restore_from(manifest)
         err2 = _test_and_reload(env, plan.web_server)
-        raise WebconfError("Phase %s annulee, configuration restauree : %s%s"
-                           % (phase, err, "" if not err2 else " (ATTENTION : %s)" % err2))
+        if err2:
+            raise WebconfError("Phase %s annulee, configuration restauree. ATTENTION : la "
+                               "configuration du serveur reste invalide SANS les modifications "
+                               "de Cybersafe-AI (probleme preexistant ou apparu entre-temps), a "
+                               "corriger avant de relancer : %s" % (phase, err2))
+        raise WebconfError("Phase %s annulee, configuration restauree : %s" % (phase, err))
 
 
 def ensure_challenge(web_server, hostnames, cid, plan, env=None):
