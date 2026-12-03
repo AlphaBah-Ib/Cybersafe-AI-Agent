@@ -578,7 +578,28 @@ def _save_manifest(env, cid, manifest):
     os.replace(tmp, path)
 
 
+def _resolve_write_target(path):
+    """Chemin reellement ecrit. Sous Debian/Ubuntu, sites-enabled/x est un lien vers
+    sites-available/x : on ecrit dans la cible, sinon le lien serait remplace par un
+    fichier et sites-available divergerait (constate en recette, CERT04)."""
+    if not os.path.islink(path):
+        return path
+    st = os.lstat(path)
+    if st.st_uid not in (0, os.geteuid()):
+        raise WebconfError("SYMLINK_UNSAFE: %s est un lien qui n'appartient pas a root." % path)
+    target = os.path.realpath(path)
+    if not os.path.isfile(target):
+        raise WebconfError("SYMLINK_UNSAFE: %s pointe vers %s, absent ou qui n'est pas un "
+                           "fichier ordinaire." % (path, target))
+    dst = os.stat(os.path.dirname(target))
+    if dst.st_mode & 0o022 or dst.st_uid not in (0, os.geteuid()):
+        raise WebconfError("SYMLINK_UNSAFE: le dossier de %s est modifiable par d'autres "
+                           "utilisateurs que root." % target)
+    return target
+
+
 def _atomic_write(path, content, like=None):
+    path = _resolve_write_target(path)
     d = os.path.dirname(path)
     if not os.path.isdir(d):
         os.makedirs(d, exist_ok=True)
