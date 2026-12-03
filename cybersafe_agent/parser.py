@@ -35,7 +35,7 @@ def line_to_event(
     source_path: str,
     source_type: str = "auto",
     source_format: str = "combined",
-) -> dict:
+) -> "dict | None":
     """
     Transforme une ligne de log en payload event prêt pour /api/soc/ingest/.
 
@@ -44,6 +44,9 @@ def line_to_event(
       - source_type == "nginx_error"  -> parsers.nginx.line_to_event_error
       - source_type == "apache_access" -> parsers.apache.line_to_event_access
       - source_type == "iis_access"   -> parsers.iis.line_to_event_access
+      - source_type == "caddy_access" -> parsers.caddy.line_to_event_access (SOC-304)
+      - source_type == "caddy_error"  -> parsers.caddy.line_to_event_error  (SOC-304)
+        (ces deux-la retournent None pour une ligne a ignorer)
       - source_type == "auto" (defaut) -> detection par CONTENU :
             * ligne commence par `{"channel":` -> Windows Event Log (JSON)
             * sinon                            -> Linux/macOS syslog (texte brut)
@@ -94,6 +97,16 @@ def line_to_event(
     if source_type == "firewall":
         from .parsers.firewall import line_to_event as _firewall_line_to_event
         return _firewall_line_to_event(line, source_path)
+
+    # ── Caddy : journaux JSON (SOC-304) ─────────────────────────────────────
+    # Peut retourner None : ligne invalide ou d'un autre logger, a ignorer.
+    if source_type == "caddy_access":
+        from .parsers.caddy import line_to_event_access as _caddy_access
+        return _caddy_access(line, source_path, source_format)
+
+    if source_type == "caddy_error":
+        from .parsers.caddy import line_to_event_error as _caddy_error
+        return _caddy_error(line, source_path)
 
     # ── Mode "auto" : detection par contenu (comportement historique) ───────
     # On strip ici pour gérer les lignes avec espaces/tabs au début.
