@@ -128,7 +128,9 @@ class Bench:
                           webroot=os.path.join(self.tmp, "webroot"),
                           backup_dir=os.path.join(self.tmp, "backups"),
                           letsencrypt_dir=os.path.join(self.tmp, "letsencrypt"),
-                          panel_markers=(), nginx_test_cmd=base + ("-t", "-q"),
+                          panel_markers=(),
+                          # sans nginx (analyse seule) : controle prealable neutralise
+                          nginx_test_cmd=(base + ("-t", "-q")) if shutil.which("nginx") else ("true",),
                           nginx_reload_cmd=base + ("-s", "reload"), verify_timeout=8.0)
         self.base = base
         self.running = False
